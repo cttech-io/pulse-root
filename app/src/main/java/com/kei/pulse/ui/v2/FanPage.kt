@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.kei.pulse.data.FanController
 import com.kei.pulse.model.FanCurve
 import com.kei.pulse.model.FanCurveEditing
+import com.kei.pulse.model.FanCurveSetup
 import com.kei.pulse.model.FanCurvePoint
 import com.kei.pulse.model.FanGraphGeometry
 import com.kei.pulse.model.FanTempController
@@ -308,35 +309,59 @@ private fun ColumnScope.FanSettings(editor: FanCurveEditorBindings, biasState: M
         EndLabels("Smoother", "Snappier")
 
         Spacer(Modifier.height(2.dp))
-        if (FanController.hardware.kernelGoverned) {
-            // No speed sensor on these fans, so nothing to calibrate against: offer the system's own curve instead.
+        ResetCurve(editor)
+        // Calibrating needs the fan's speed sensor, which a kernel-driven fan (LineageOS) doesn't have.
+        if (!FanController.hardware.kernelGoverned) {
             GhostButton(
-                "Use the system's curve",
-                {
-                    editor.onBiasChange(0)
-                    editor.onCurveChange(KernelFan.CURVE)
-                },
+                if (editor.calibrating) "Calibrating…" else "Auto-calibrate",
+                editor.onAutocalibrate,
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !editor.calibrating,
             )
             Text(
-                "Replaces your curve with the one the system uses, as a starting point. The fan is off below " +
-                    "${KernelFan.percentFor(1)} %, and never runs slower than the system would for the same heat.",
+                "Learns this fan's real speed range and quietest useful point, anchored to your idle temperature, and " +
+                    "rebuilds the curve.",
                 style = metaStyle(12.sp),
             )
-            return
         }
-        GhostButton(
-            if (editor.calibrating) "Calibrating…" else "Auto-calibrate",
-            editor.onAutocalibrate,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !editor.calibrating,
-        )
-        Text(
-            "Learns this fan's real speed range and quietest useful point, anchored to your idle temperature, and " +
-                "rebuilds the curve.",
-            style = metaStyle(12.sp),
-        )
     }
+}
+
+/** Puts the curve, its offset and its response back to this device's defaults; the same button then undoes it. */
+@Composable
+private fun ResetCurve(editor: FanCurveEditorBindings) {
+    var before by remember { mutableStateOf<FanCurveSetup?>(null) }
+    val current = FanCurveSetup(editor.curve, editor.bias, editor.responseStep)
+    val default = FanCurveSetup.deviceDefault
+    // An edit after the reset is newer than what the undo holds: the button resets again.
+    val undo = before.takeIf { current == default }
+    fun apply(setup: FanCurveSetup) {
+        editor.onCurveChange(setup.curve)
+        editor.onBiasChange(setup.bias)
+        editor.onResponseStepChange(setup.responseStep)
+    }
+    GhostButton(
+        if (undo != null) "Undo reset" else "Reset curve",
+        {
+            if (undo != null) {
+                before = null
+                apply(undo)
+            } else if (current != default) {
+                before = current
+                apply(default)
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Text(
+        when {
+            undo != null -> "Your curve was reset. Undo works until you leave this page."
+            FanController.hardware.kernelGoverned ->
+                "Restores the system's own curve, with no offset and the normal response. Below ${KernelFan.percentFor(1)} % the fan is off."
+            else -> "Restores PULSE's standard curve, with no offset and the normal response."
+        },
+        style = metaStyle(12.sp),
+    )
 }
 
 @Composable

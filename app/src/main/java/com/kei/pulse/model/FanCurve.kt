@@ -111,6 +111,9 @@ data class FanCurve(val points: List<FanCurvePoint>) {
             ),
         )
 
+        /** The curve a reset restores, and a new install starts with: a kernel-driven fan's own curve, else [DEFAULT]. */
+        val deviceDefault: FanCurve get() = if (FanHardware.current.kernelGoverned) KernelFan.CURVE else DEFAULT
+
         /**
          * Convert a fan % (clamped to [minPercent]..100) to a PWM duty value for the given [period]. Below the fan's
          * slowest running speed it is off: a duty too low to turn the fan would only make it hum.
@@ -130,16 +133,16 @@ data class FanCurve(val points: List<FanCurvePoint>) {
             }
         }
 
-        /** Parse a "temp:percent,…" string; skip malformed entries; blank/null → [DEFAULT]. */
+        /** Parse a "temp:percent,…" string; skip malformed entries; blank/null → [deviceDefault]. */
         fun parse(s: String?): FanCurve {
-            if (s.isNullOrBlank()) return DEFAULT
+            if (s.isNullOrBlank()) return deviceDefault
             val pts = s.split(",").mapNotNull { entry ->
                 val parts = entry.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
                 val tc = parts[0].trim().toIntOrNull() ?: return@mapNotNull null
                 val pc = parts[1].trim().toIntOrNull() ?: return@mapNotNull null
                 FanCurvePoint(tc, pc)
             }
-            return if (pts.isEmpty()) DEFAULT else FanCurve(pts)
+            return if (pts.isEmpty()) deviceDefault else FanCurve(pts)
         }
     }
 }

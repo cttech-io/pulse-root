@@ -146,7 +146,13 @@ object ShotScreens {
      * the page (the Thor's second screen leaves about 580 dp beside the rail).
      */
     @Composable
-    fun FanPage(settings: AppSettings, mode: Int, hold: Boolean, contentWidth: Dp? = null) {
+    fun FanPage(
+        settings: AppSettings,
+        mode: Int,
+        hold: Boolean,
+        contentWidth: Dp? = null,
+        editor: com.kei.pulse.ui.FanCurveEditorBindings = fanEditor(settings, hold),
+    ) {
         PulseTheme(settings = settings) {
             AdaptiveUiScale {
                 Surface {
@@ -163,7 +169,7 @@ object ShotScreens {
                                 com.kei.pulse.ui.v2.FanPage(
                                     mode = mode,
                                     onSelectMode = {},
-                                    editor = fanEditor(settings, hold),
+                                    editor = editor,
                                     liveTempC = 47,
                                     liveDutyPercent = 46,
                                     onClose = {},

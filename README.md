@@ -35,7 +35,7 @@ On stock firmware, use [upstream PULSE](https://github.com/keiretrogaming/pulse/
 
 **Limits on LineageOS**
 
-- There is no fan speed (RPM) reading, so there is no Auto-calibrate. **Use the system's curve** loads LineageOS's own fan curve to start from instead.
+- There is no fan speed (RPM) reading, so there is no Auto-calibrate. **Reset curve** loads LineageOS's own fan curve.
 - Custom can stop the fan: 0-15 % is off, and 16 % is the slowest speed LineageOS itself uses.
 - Silent, Smart and Sport belong to the stock firmware. LineageOS gets **System** (the ROM runs the fan) and **Custom** (PULSE runs it).
 - Custom at 100% runs the fan faster than LineageOS ever does itself, and Custom never runs it slower than LineageOS's own fan table asks for at the current temperatures.
@@ -239,7 +239,7 @@ Requires Android 12+ (`minSdk 31`).
 - **Fan mode** — Silent / Smart / Sport (stock vendor modes) or **Custom** (PULSE drives it). On LineageOS: **System** or **Custom**.
 - **Hold a temperature** — on = PI controller to a target temp; off = your own curve.
 - **Target temp** — the temperature the PI controller holds.
-- **Curve editor** — drag the points; Curve offset moves the whole curve; Auto-calibrate learns the fan's range (not on LineageOS).
+- **Curve editor** — drag the points; Curve offset moves the whole curve; Reset curve restores the default (with an undo); Auto-calibrate learns the fan's range (not on LineageOS).
 - **Response** — how aggressively the fan ramps toward its goal.
 
 </details>

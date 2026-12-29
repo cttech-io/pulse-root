@@ -40,6 +40,12 @@ class StoppableFanTest {
         assertEquals(KernelFan.CURVE, FanCurve.parse(KernelFan.CURVE.serialize()))
     }
 
+    @Test fun `with nothing saved each fan starts on its own default curve`() {
+        assertEquals(KernelFan.CURVE, FanCurve.parse(null))
+        FanHardware.setForTest(null)
+        assertEquals(FanCurve.DEFAULT, FanCurve.parse(null))
+    }
+
     @Test fun `the fan ramps down to a stop and starts at its slowest speed`() {
         val w = mutableListOf<Int>()
         val c = controller(w).apply { startFrom(30) }
