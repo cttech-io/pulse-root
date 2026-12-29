@@ -26,6 +26,13 @@ object CustomFanGate {
      *  quiet to hand the fan off. Above it, PULSE drives Custom (its control matters). On-device tunable. */
     const val ENGAGE_TEMP_C = 50
 
+    /** Where the fan can stop, a driven fan is handed back only below this: the gap keeps it from switching on and off. */
+    const val RELEASE_TEMP_CAN_STOP_C = ENGAGE_TEMP_C - KernelFan.HOLD_MILLIC / 1000
+
+    /** The temperature the gate compares with now: [ENGAGE_TEMP_C], or the lower release point for a driven fan that can stop. */
+    fun thresholdC(active: Boolean, canStop: Boolean): Int =
+        if (active && canStop) RELEASE_TEMP_CAN_STOP_C else ENGAGE_TEMP_C
+
     /** Sustained cool+at-floor ticks before releasing manual passthrough back to vendor Smart (~one poll each). */
     const val RELEASE_TICKS = 5
 

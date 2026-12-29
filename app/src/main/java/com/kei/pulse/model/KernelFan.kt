@@ -94,6 +94,25 @@ object KernelFan {
             temps[zone]?.let { t -> trips.lastOrNull { t >= it.milliC }?.state ?: 0 }
         }.maxOrNull() ?: BLIND_STATE
 
+    /**
+     * The least fan % Custom may run at for [temps]: the kernel's level for them. A fan that is [spinning] keeps its slowest
+     * speed until every sensor is [HOLD_MILLIC] below the point where the kernel starts it, or it would switch on and off
+     * while the chip hovers there.
+     */
+    fun floorPercent(table: Table, temps: Map<String, Int>, spinning: Boolean): Int {
+        val state = stateFor(table, temps)
+        val hold = state == 0 && spinning && stateFor(table, temps.mapValues { it.value + HOLD_MILLIC }) > 0
+        return percentFor(if (hold) 1 else state)
+    }
+
+    const val HOLD_MILLIC = 5_000
+
+    /** The kernel's GPU table as a Custom curve: off below 50 °C, then its own levels, and full at PULSE's 90 °C override. */
+    val CURVE: FanCurve = FanCurve(
+        listOf(FanCurvePoint(45, 0)) + GPU.map { FanCurvePoint(it.milliC / 1000, percentFor(it.state)) } +
+            FanCurvePoint(FanCurve.THERMAL_OVERRIDE_C, 100),
+    )
+
     /** The lowest fan percent whose pwm value is at least the kernel's level for [state]. */
     fun percentFor(state: Int): Int = (LEVELS[state] * 100 + 254) / 255
 

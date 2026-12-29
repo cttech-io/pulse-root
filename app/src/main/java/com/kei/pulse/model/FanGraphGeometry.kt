@@ -24,7 +24,7 @@ object FanGraphGeometry {
         val temp = (TEMP_MIN_C + x.coerceIn(0f, 1f) * (TEMP_MAX_C - TEMP_MIN_C))
             .roundToInt().coerceIn(TEMP_MIN_C, TEMP_MAX_C)
         val pct = ((1f - y.coerceIn(0f, 1f)) * 100f)
-            .roundToInt().coerceIn(FanCurve.MIN_PERCENT, 100)
+            .roundToInt().coerceIn(FanCurve.minPercent, 100)
         return FanCurvePoint(temp, pct)
     }
 }

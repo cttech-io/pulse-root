@@ -59,6 +59,7 @@ import com.kei.pulse.model.FanCurveEditing
 import com.kei.pulse.model.FanCurvePoint
 import com.kei.pulse.model.FanGraphGeometry
 import com.kei.pulse.model.FanTempController
+import com.kei.pulse.model.KernelFan
 import com.kei.pulse.ui.FanCurveEditorBindings
 import com.kei.pulse.ui.theme.LocalPulseStyle
 import kotlin.math.hypot
@@ -307,6 +308,23 @@ private fun ColumnScope.FanSettings(editor: FanCurveEditorBindings, biasState: M
         EndLabels("Smoother", "Snappier")
 
         Spacer(Modifier.height(2.dp))
+        if (FanController.hardware.kernelGoverned) {
+            // No speed sensor on these fans, so nothing to calibrate against: offer the system's own curve instead.
+            GhostButton(
+                "Use the system's curve",
+                {
+                    editor.onBiasChange(0)
+                    editor.onCurveChange(KernelFan.CURVE)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Replaces your curve with the one the system uses, as a starting point. The fan is off below " +
+                    "${KernelFan.percentFor(1)} %, and never runs slower than the system would for the same heat.",
+                style = metaStyle(12.sp),
+            )
+            return
+        }
         GhostButton(
             if (editor.calibrating) "Calibrating…" else "Auto-calibrate",
             editor.onAutocalibrate,

@@ -22,7 +22,7 @@ object FanCurveEditing {
         val lo = if (index > 0) points[index - 1].tempC + MIN_GAP_C else FanGraphGeometry.TEMP_MIN_C
         val hi = if (index < points.lastIndex) points[index + 1].tempC - MIN_GAP_C else FanGraphGeometry.TEMP_MAX_C
         val temp = newTempC.coerceIn(lo, hi)
-        val pct = newPercent.coerceIn(FanCurve.MIN_PERCENT, 100)
+        val pct = newPercent.coerceIn(FanCurve.minPercent, 100)
         return points.toMutableList().also { it[index] = FanCurvePoint(temp, pct) }
     }
 
@@ -48,7 +48,7 @@ object FanCurveEditing {
         if (points.size >= MAX_POINTS) return points
         val t = tempC.coerceIn(FanGraphGeometry.TEMP_MIN_C, FanGraphGeometry.TEMP_MAX_C)
         if (points.any { kotlin.math.abs(it.tempC - t) < ADD_MIN_GAP_C }) return points
-        val p = percent.coerceIn(FanCurve.MIN_PERCENT, 100)
+        val p = percent.coerceIn(FanCurve.minPercent, 100)
         return (points + FanCurvePoint(t, p)).sortedBy { it.tempC }
     }
 

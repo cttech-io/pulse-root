@@ -75,6 +75,8 @@ class FanController(
         // Entering Custom: pin the quiet floor duty atomically with the fan_mode=6 write (writing fan_mode=6
         // resets the Odin's duty to ~50%). The running service then slews from the floor toward the curve.
         if (mode == CUSTOM) {
+            // A kernel-driven fan has no reset to mask: leave it at its speed, and the service ramps from there.
+            if (hardware.kernelGoverned) return ensureManualMode()
             val period = FanCurveController.readPeriodFromDevice() ?: FanCurveController.DEFAULT_PERIOD
             return ensureManualMode(FanCurve.percentToDuty(FanCurve.MIN_PERCENT, period))
         }
@@ -127,12 +129,12 @@ class FanController(
      * The least fan percent that keeps up with the kernel's own table right now, null on any other fan or when root gave no
      * answer. PULSE overwrites the governor while it drives, so Custom must not run slower than the governor would.
      */
-    fun kernelFloorPercent(): Int? {
+    fun kernelFloorPercent(spinning: Boolean): Int? {
         val table = hardware.kernelTable ?: return null
         val reply = RootSupport.runRootCommandResult(com.kei.pulse.model.KernelFan.readCommand(table))
         if (reply.isFailure) return null
         val temps = com.kei.pulse.model.KernelFan.parseTemps(reply.getOrNull())
-        return com.kei.pulse.model.KernelFan.percentFor(com.kei.pulse.model.KernelFan.stateFor(table, temps))
+        return com.kei.pulse.model.KernelFan.floorPercent(table, temps, spinning)
     }
 
     /** The fan's power switch (`1` on, `0` off), read as root — apps cannot read the generic sysfs label. */

@@ -35,7 +35,8 @@ On stock firmware, use [upstream PULSE](https://github.com/keiretrogaming/pulse/
 
 **Limits on LineageOS**
 
-- There is no fan speed (RPM) reading, so Auto-calibrate is not available.
+- There is no fan speed (RPM) reading, so there is no Auto-calibrate. **Use the system's curve** loads LineageOS's own fan curve to start from instead.
+- Custom can stop the fan: 0-15 % is off, and 16 % is the slowest speed LineageOS itself uses.
 - Silent, Smart and Sport belong to the stock firmware. LineageOS gets **System** (the ROM runs the fan) and **Custom** (PULSE runs it).
 - Custom at 100% runs the fan faster than LineageOS ever does itself, and Custom never runs it slower than LineageOS's own fan table asks for at the current temperatures.
 - The fan needs a table for your device, taken from LineageOS's device trees: Odin 2, Odin 2 Mini, Odin 2 Portal, Thor, Odin 3, Odin 3 Portal, Retroid Pocket 6, Nova and Duo. On anything else PULSE leaves the fan alone.

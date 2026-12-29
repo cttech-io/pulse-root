@@ -39,6 +39,10 @@ data class FanHardware(
     val modes: List<FanMode>,
     /** Set when the kernel's thermal governor owns the fan while PULSE does not, and must be handed it ([KernelFan]). */
     val kernelTable: KernelFan.Table? = null,
+    /** The lowest fan % PULSE may set; 0 = the fan may stop. */
+    val minPercent: Int = FanCurve.MIN_PERCENT,
+    /** The slowest speed the fan runs at: anything below it is off. 0 = no such step. */
+    val spinPercent: Int = 0,
 ) {
     val kernelGoverned: Boolean get() = kernelTable != null
 
@@ -96,9 +100,17 @@ data class FanHardware(
             modeKey = null,
             modes = listOf(FanMode(FanController.SMART, "System"), FanMode(FanController.CUSTOM, "Custom")),
             kernelTable = table,
+            // The kernel itself stops this fan on a cool chip, and never runs it slower than its first level.
+            minPercent = 0,
+            spinPercent = KernelFan.percentFor(1),
         )
 
         @Volatile private var detected: FanHardware? = null
+
+        /** Tests only: pretend [hardware] was detected (null = back to the default). */
+        internal fun setForTest(hardware: FanHardware?) {
+            detected = hardware
+        }
 
         /**
          * Look for a kernel-driven pwm-fan with [run] (a root shell) on [device], a LineageOS codename. [com.kei.pulse.root.SuRoot] calls this inside its root

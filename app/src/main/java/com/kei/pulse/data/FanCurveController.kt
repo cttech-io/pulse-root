@@ -1,6 +1,7 @@
 package com.kei.pulse.data
 
 import com.kei.pulse.model.FanCurve
+import com.kei.pulse.model.FanHardware
 import com.kei.pulse.root.RootSupport
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -27,8 +28,8 @@ class FanCurveController(
     var slewPerSecond: Int = FanCurve.DEFAULT_SLEW
     var period: Int = DEFAULT_PERIOD
 
-    private var appliedF: Float = FanCurve.MIN_PERCENT.toFloat()
-    private var targetPercent: Int = FanCurve.MIN_PERCENT
+    private var appliedF: Float = FanCurve.minPercent.toFloat()
+    private var targetPercent: Int = FanCurve.minPercent
     private var forceFull: Boolean = false
     @Volatile private var lastWrittenDuty: Int = -1 // -1 = nothing written yet → force the first write
 
@@ -37,14 +38,36 @@ class FanCurveController(
     /** Pick the goal % for [tempC] from the curve. At/above the thermal trip, latch a snap-to-full. */
     fun setTarget(tempC: Int) {
         forceFull = tempC >= FanCurve.THERMAL_OVERRIDE_C
-        targetPercent = if (forceFull) 100 else curve.percentFor(tempC)
+        targetPercent = if (forceFull) 100 else runningOrOff(curve.percentFor(tempC))
     }
 
     /** Set the goal duty % directly (the closed-loop [FanTempController] path, which bypasses the curve). The
      *  caller already applied its own thermal-trip safety, so [percent] == 100 just slews to full normally. */
     fun setTargetPercent(percent: Int) {
         forceFull = false
-        targetPercent = percent.coerceIn(FanCurve.MIN_PERCENT, 100)
+        targetPercent = runningOrOff(percent.coerceIn(FanCurve.minPercent, 100))
+    }
+
+    /** True while the fan is meant to turn (always, on a fan that may not stop). */
+    val spinning: Boolean get() = targetPercent >= FanHardware.current.spinPercent
+
+    /**
+     * A fan that may stop is either off or at its slowest speed and up. A running fan stops only once the wish falls below
+     * half that speed, so a wish wavering around the slowest speed can't switch it on and off.
+     */
+    private fun runningOrOff(percent: Int): Int {
+        val spin = FanHardware.current.spinPercent
+        return when {
+            percent >= spin -> percent
+            spinning && percent > spin / 2 -> spin
+            else -> 0
+        }
+    }
+
+    /** Take over a fan already turning at [percent], so engaging never stops it first and restarts it. */
+    fun startFrom(percent: Int) {
+        appliedF = percent.coerceIn(FanCurve.minPercent, 100).toFloat()
+        targetPercent = appliedF.roundToInt()
     }
 
     /**
@@ -105,8 +128,8 @@ class FanCurveController(
 
     /** Forget the eased state so a new session re-slews from the floor (and forces the next write). */
     fun reset() {
-        appliedF = FanCurve.MIN_PERCENT.toFloat()
-        targetPercent = FanCurve.MIN_PERCENT
+        appliedF = FanCurve.minPercent.toFloat()
+        targetPercent = FanCurve.minPercent
         forceFull = false
         lastWrittenDuty = -1
     }

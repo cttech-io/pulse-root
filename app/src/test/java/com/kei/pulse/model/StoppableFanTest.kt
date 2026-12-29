@@ -1,0 +1,104 @@
+package com.kei.pulse.model
+
+import com.kei.pulse.data.FanCurveController
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** A kernel-driven fan (LineageOS) may stop: 0 %, or its slowest speed and up. */
+class StoppableFanTest {
+    private val table = KernelFan.tableFor("odin3portal")!!
+
+    @Before fun kernelFan() = FanHardware.setForTest(FanHardware.kernel("/sys/class/hwmon/hwmon3", table))
+    @After fun reset() = FanHardware.setForTest(null)
+
+    private fun controller(writes: MutableList<Int>) =
+        FanCurveController(writeDuty = { writes += it }, readRpm = { null }).apply { period = 255; slewPerSecond = 40 }
+
+    @Test fun `percent maps to off or a speed the fan turns at`() {
+        assertEquals(0, FanCurve.percentToDuty(0, 255))
+        assertEquals(0, FanCurve.percentToDuty(15, 255))
+        assertEquals(40, FanCurve.percentToDuty(16, 255)) // the kernel's own first level
+        assertEquals(255, FanCurve.percentToDuty(100, 255))
+    }
+
+    @Test fun `a curve can be drawn down to zero`() {
+        val points = listOf(FanCurvePoint(30, 40), FanCurvePoint(80, 80))
+        assertEquals(0, FanCurveEditing.movePoint(points, 0, 30, 0)[0].percent)
+        assertEquals(0, FanGraphGeometry.fromNorm(0f, 1f).percent)
+        assertEquals(0, FanCurve(FanCurveEditing.movePoint(points, 0, 30, 0)).percentFor(25))
+    }
+
+    @Test fun `the system's curve is off when cool and matches the kernel's levels`() {
+        assertEquals(0, KernelFan.CURVE.percentFor(40))
+        for ((c, state) in mapOf(50 to 1, 55 to 2, 65 to 4, 85 to 8)) assertEquals(KernelFan.percentFor(state), KernelFan.CURVE.percentFor(c))
+        assertEquals(100, KernelFan.CURVE.percentFor(90))
+        assertTrue(KernelFan.CURVE.points.size <= FanCurveEditing.MAX_POINTS)
+        assertEquals(KernelFan.CURVE, FanCurve.parse(KernelFan.CURVE.serialize()))
+    }
+
+    @Test fun `the fan ramps down to a stop and starts at its slowest speed`() {
+        val w = mutableListOf<Int>()
+        val c = controller(w).apply { startFrom(30) }
+        c.setTargetPercent(0)
+        repeat(10) { c.slew(300) }
+        assertEquals(0, w.last())
+        assertTrue("nothing between off and the slowest speed: $w", w.none { it in 1..39 })
+        c.setTargetPercent(16)
+        repeat(10) { c.slew(300) }
+        assertEquals(40, w.last())
+        assertTrue(w.none { it in 1..39 })
+    }
+
+    @Test fun `a wish wavering around the slowest speed does not switch the fan on and off`() {
+        val w = mutableListOf<Int>()
+        val c = controller(w)
+        c.setTargetPercent(16)
+        repeat(5) { c.slew(300) }
+        for (p in listOf(15, 16, 12, 17, 14, 16)) {
+            c.setTargetPercent(p)
+            repeat(5) { c.slew(300) }
+            assertTrue("$p", c.spinning && w.last() >= 40)
+        }
+        c.setTargetPercent(8)
+        assertFalse(c.spinning)
+        c.setTargetPercent(12)
+        assertFalse("a stopped fan waits for its slowest speed", c.spinning)
+    }
+
+    @Test fun `the kernel floor lets a cool fan stop and holds a running one until it is clearly cool`() {
+        fun floor(c: Int, spinning: Boolean) = KernelFan.floorPercent(table, mapOf("gpuss-0" to c * 1000), spinning)
+        assertEquals(0, floor(49, spinning = false))
+        assertEquals(16, floor(50, spinning = false))
+        assertEquals(16, floor(46, spinning = true))
+        assertEquals(0, floor(44, spinning = true))
+        assertEquals(KernelFan.percentFor(4), floor(65, spinning = true))
+    }
+
+    @Test fun `the fan still goes to full at the thermal override and on a hot battery`() {
+        val w = mutableListOf<Int>()
+        controller(w).apply { curve = FanCurve(listOf(FanCurvePoint(30, 0), FanCurvePoint(95, 0))); setTarget(90); slew(300) }
+        assertEquals(255, w.last())
+        assertEquals(KernelFan.percentFor(8), KernelFan.floorPercent(table, mapOf("sys-therm-11" to 45_000, "gpuss-0" to 40_000), false))
+    }
+
+    @Test fun `holding a temperature lets the fan stop below the target`() {
+        assertEquals(0, FanTempController().update(50, 78, 1.0))
+        assertEquals(100, FanTempController().update(90, 78, 1.0))
+    }
+
+    @Test fun `the gate has a gap only where the fan can stop`() {
+        assertEquals(50, CustomFanGate.thresholdC(active = false, canStop = true))
+        assertEquals(45, CustomFanGate.thresholdC(active = true, canStop = true))
+        assertEquals(50, CustomFanGate.thresholdC(active = true, canStop = false))
+    }
+
+    @Test fun `stock firmware keeps its 20 percent floor`() {
+        FanHardware.setForTest(null)
+        assertEquals(10_000, FanCurve.percentToDuty(0, 50_000))
+        assertEquals(20, FanCurve(listOf(FanCurvePoint(30, 0), FanCurvePoint(80, 80))).percentFor(25))
+    }
+}

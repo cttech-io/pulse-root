@@ -2151,7 +2151,7 @@ class ForegroundAppMonitorService : Service() {
         }
         // LineageOS: PULSE overwrites the kernel's own fan control, which also watches sensors PULSE doesn't (the battery's on
         // the Odin 3), so never run slower than the kernel would.
-        fanController.kernelFloorPercent()?.let { floor ->
+        fanController.kernelFloorPercent(spinning = customFanRunning && fanCurveController.spinning)?.let { floor ->
             if (floor != kernelFanFloor) com.kei.pulse.data.PulseLog.d("PulseFan", "kernel-floor $floor% wish=$wishedPercent%")
             kernelFanFloor = floor
         }
@@ -2163,7 +2163,10 @@ class ForegroundAppMonitorService : Service() {
         // wants the floor, where vendor Smart is just as quiet AND death-safe — so hand it to Smart; engage
         // Custom the instant active cooling is needed (target above the floor). See [CustomFanGate].
         if (autoTdpPackage == null) {
-            customFanGate = CustomFanGate.next(customFanGate, sm.roundToInt(), targetPercent, FanCurve.MIN_PERCENT)
+            customFanGate = CustomFanGate.next(
+                customFanGate, sm.roundToInt(), targetPercent, FanCurve.MIN_PERCENT,
+                engageTempC = CustomFanGate.thresholdC(customFanGate.active, canStop = FanCurve.minPercent == 0),
+            )
             if (!customFanGate.active) {
                 if (customFanRunning) {
                     // Durable gate-edge breadcrumb (transition only): without it a cool-chip hand-off reads
@@ -2188,6 +2191,11 @@ class ForegroundAppMonitorService : Service() {
 
         // Active cooling: drive the Custom fan. Writing fan_mode=6 RESETS the Odin's duty to a ~50% mode-init
         // default, so pin our current intended duty in the SAME command (read-first → only on drift).
+        if (!customFanRunning && FanController.hardware.kernelGoverned) {
+            FanCurveController.readDutyFromDevice()?.let {
+                fanCurveController.startFrom((it * 100 + fanCurveController.period - 1) / fanCurveController.period)
+            }
+        }
         val intendedDuty = FanCurve.percentToDuty(fanCurveController.appliedPercent, fanCurveController.period)
         fanController.ensureManualMode(intendedDuty)
         if (settings.fanSmartEnabled || targetPercent > wishedPercent) {

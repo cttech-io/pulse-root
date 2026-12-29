@@ -21,7 +21,10 @@ import kotlin.math.roundToInt
  * further smooths the output) — tuned on real hardware, not by pumping heat into the device. Pure +
  * unit-tested; the service feeds it the live temp each tick and slews the fan toward the returned duty %.
  */
-class FanTempController(private val minSpinPercent: Int = FanCurve.MIN_PERCENT) {
+class FanTempController(private val fixedMinPercent: Int? = null) {
+    /** Read each time: a kernel-driven fan is found only after this object is built. */
+    private val minSpinPercent: Int get() = fixedMinPercent ?: FanCurve.minPercent
+
     var kp: Double = KP_DEFAULT
     var ki: Double = KI_DEFAULT
 

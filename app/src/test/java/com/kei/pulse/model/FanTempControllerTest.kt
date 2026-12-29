@@ -11,7 +11,7 @@ import org.junit.Test
  * override at the thermal trip. Pure + unit-tested; the live driving (slew + duty write) is the service's job.
  */
 class FanTempControllerTest {
-    private fun controller() = FanTempController(minSpinPercent = 20).apply { kp = 4.0; ki = 0.15 }
+    private fun controller() = FanTempController(fixedMinPercent = 20).apply { kp = 4.0; ki = 0.15 }
 
     @Test fun `at the target temperature it idles at the quiet min-spin floor`() {
         assertEquals(20, controller().update(currentTempC = 78, targetTempC = 78, dtSec = 1.0))
