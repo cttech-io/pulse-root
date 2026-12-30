@@ -444,7 +444,11 @@ private fun reportCpuLoadUnavailable(why: String) {
  * failed or malformed batch falls back to the per-value reads for that tick. Null (the ViewModel, tests) keeps the
  * per-value reads.
  */
-class TelemetryReader(private val scriptDir: java.io.File? = null) {
+class TelemetryReader(
+    private val scriptDir: java.io.File? = null,
+    private val zoneRetry: RetryGate = RetryGate(RetryGate.PROBE_RETRY_MS),
+    private val readNode: (String) -> String? = ::cat,
+) {
     // Resolved once: which thermal zones report CPU / GPU temperature, found via the
     // single-value reads that work reliably (the shell chokes on multi-line loops).
     private var zonesResolved = false
@@ -574,12 +578,14 @@ class TelemetryReader(private val scriptDir: java.io.File? = null) {
     }
 
     private fun resolveZones() {
-        if (zonesResolved) return
+        if (zonesResolved || !zoneRetry.due()) return
+        var answered: String? = null
         var i = 0
         while (i <= 90 && (cpuZone == null || gpuZone == null)) {
             val base = "/sys/class/thermal/thermal_zone$i"
-            val type = cat("$base/type")?.lowercase()
+            val type = readNode("$base/type")?.lowercase()
             if (type != null) {
+                if (answered == null) answered = "$base/type"
                 if (cpuZone == null && type.contains("cpu")) cpuZone = base
                 if (gpuZone == null &&
                     (type.contains("gpu") || type.contains("kgsl") || type.contains("gfx"))
@@ -589,7 +595,9 @@ class TelemetryReader(private val scriptDir: java.io.File? = null) {
             }
             i++
         }
-        zonesResolved = true
+        // A missing zone is only final if root answered for the whole scan: something answered, and still does.
+        zonesResolved = (cpuZone != null && gpuZone != null) || answered?.let(readNode) != null
+        if (!zonesResolved) zoneRetry.failed()
     }
 
     private fun readTemp(zone: String?, get: (String) -> String? = ::cat): Int? {
@@ -640,7 +648,7 @@ class TelemetryReader(private val scriptDir: java.io.File? = null) {
     }
 
     fun read(policies: List<CpuPolicyInfo>): TelemetrySnapshot {
-        resolveZones() // before the batch so the temp nodes are in it (the zone scan runs once per process)
+        resolveZones() // before the batch so the temp nodes are in it (the zone scan runs until root has answered it once)
         val batch = readBatch(tickPaths(policies))
         val node: (String) -> String? = { path ->
             if (batch != null && batch.containsKey(path)) batch[path] else cat(path)

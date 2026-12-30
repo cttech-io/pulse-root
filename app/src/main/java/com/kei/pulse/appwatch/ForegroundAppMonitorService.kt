@@ -118,7 +118,8 @@ class ForegroundAppMonitorService : Service() {
     /** The duty the Custom fan means to hold right now (what the slew last wrote). */
     private fun intendedFanDuty(): Int =
         FanCurve.percentToDuty(fanCurveController.appliedPercent, fanCurveController.period)
-    private var customFanSupportedCache: Boolean? = null // null = not yet probed (Odin-only node check)
+    private var customFanSupported = false // only "yes" is kept: a "no" may just mean root was not answering yet
+    private val customFanRetry = com.kei.pulse.data.RetryGate(com.kei.pulse.data.RetryGate.PROBE_RETRY_MS)
     @Volatile private var customFanRunning = false
     /**
      * PULSE stopped driving the Custom fan and asked for vendor Smart, but no readback has CONFIRMED the fan
@@ -2541,15 +2542,17 @@ class ForegroundAppMonitorService : Service() {
         }
     }
 
-    /** Lazily probe once whether this device exposes the writable custom-fan PWM node; cache the period. */
+    /** Probe whether this device exposes the writable custom-fan PWM node; keep a "yes" (and the period), retry a "no". */
     private suspend fun isCustomFanSupported(): Boolean {
-        customFanSupportedCache?.let { return it }
+        if (customFanSupported) return true
+        if (!customFanRetry.due()) return false
         val ok = FanController.customFanAvailable()
         if (ok) {
             fanCurveController.period =
                 FanCurveController.readPeriodFromDevice() ?: FanCurveController.DEFAULT_PERIOD
         }
-        customFanSupportedCache = ok
+        customFanSupported = ok
+        if (!ok) customFanRetry.failed()
         return ok
     }
 
