@@ -35,10 +35,10 @@ On stock firmware, use [upstream PULSE](https://github.com/keiretrogaming/pulse/
 
 **Limits on LineageOS**
 
-- There is no fan speed (RPM) reading, so there is no Auto-calibrate. **Reset curve** loads LineageOS's own fan curve.
+- There is no fan speed (RPM) reading, so there is no Auto-calibrate. The **Balanced** preset is LineageOS's own fan curve.
 - Custom can stop the fan: 0-15 % is off, and 16 % is the slowest speed LineageOS itself uses.
 - Silent, Smart and Sport belong to the stock firmware. LineageOS gets **System** (the ROM runs the fan) and **Custom** (PULSE runs it).
-- Custom at 100% runs the fan faster than LineageOS ever does itself, and Custom never runs it slower than LineageOS's own fan table asks for at the current temperatures.
+- Custom at 100% runs the fan faster than LineageOS ever does itself, and Custom never falls more than 10 °C behind LineageOS's own fan table on the CPU and GPU, or behind it at all on the battery or USB sensor.
 - The fan needs a table for your device, taken from LineageOS's device trees: Odin 2, Odin 2 Mini, Odin 2 Portal, Thor, Odin 3, Odin 3 Portal, Retroid Pocket 6, Nova and Duo. On anything else PULSE leaves the fan alone.
 
 The rest of this README is upstream's, corrected where this fork behaves differently. "I" is upstream's author.
@@ -239,7 +239,7 @@ Requires Android 12+ (`minSdk 31`).
 - **Fan mode** — Silent / Smart / Sport (stock vendor modes) or **Custom** (PULSE drives it). On LineageOS: **System** or **Custom**.
 - **Hold a temperature** — on = PI controller to a target temp; off = your own curve.
 - **Target temp** — the temperature the PI controller holds.
-- **Curve editor** — drag the points; Curve offset moves the whole curve; Reset curve restores the default (with an undo); Auto-calibrate learns the fan's range (not on LineageOS).
+- **Curve editor** — drag the points; Curve offset moves the whole curve; the Quiet, Balanced and Cool presets set a ready-made one (Balanced is the default); Auto-calibrate learns the fan's range (not on LineageOS).
 - **Response** — how aggressively the fan ramps toward its goal.
 
 </details>

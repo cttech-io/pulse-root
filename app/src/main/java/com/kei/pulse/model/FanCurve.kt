@@ -81,6 +81,15 @@ data class FanCurve(val points: List<FanCurvePoint>) {
         if (tempC >= THERMAL_OVERRIDE_C) 100 else percentFor(tempC)
 
     /**
+     * The slowest running speed while this curve would still run the fan [HOLD_C] warmer than [tempC], else 0. Applied to a
+     * turning fan, so it stops only once clearly cooler than where it starts. 0 on a fan that never stops.
+     */
+    fun holdPercent(tempC: Int): Int {
+        val spin = FanHardware.current.spinPercent
+        return if (spin > 0 && percentFor(tempC + HOLD_C) >= spin) spin else 0
+    }
+
+    /**
      * This curve shifted by the Cooler/Quieter [bias] (% offset): every point's % moves up (cooler/louder)
      * or down (quieter), clamped to the safe [minPercent]..100 range so the bias can never drop the fan
      * below the floor or exceed full. The result is the *effective* curve the controller drives and the
@@ -100,6 +109,7 @@ data class FanCurve(val points: List<FanCurvePoint>) {
         val minPercent: Int get() = FanHardware.current.minPercent
 
         const val THERMAL_OVERRIDE_C = 90 // at/above this temp, force 100% regardless of the curve
+        const val HOLD_C = 5
         const val DEFAULT_SLEW = 10       // response: %/second the fan ramps toward the curve target (smooth)
         const val MIN_SLEW = 2            // slowest/smoothest ramp the user can pick
         const val MAX_SLEW = 40           // fastest/snappiest ramp the user can pick

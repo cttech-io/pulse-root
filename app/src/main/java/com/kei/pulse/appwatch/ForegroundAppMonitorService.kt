@@ -2150,12 +2150,16 @@ class ForegroundAppMonitorService : Service() {
             com.kei.pulse.data.PulseLog.i("PulseFan", "thermal-floor status=$thermalStatus floor=$thermalFloor% wish=$wishedPercent%")
         }
         // LineageOS: PULSE overwrites the kernel's own fan control, which also watches sensors PULSE doesn't (the battery's on
-        // the Odin 3), so never run slower than the kernel would.
+        // the Odin 3), so never fall far behind it.
         fanController.kernelFloorPercent(spinning = customFanRunning && fanCurveController.spinning)?.let { floor ->
             if (floor != kernelFanFloor) com.kei.pulse.data.PulseLog.d("PulseFan", "kernel-floor $floor% wish=$wishedPercent%")
             kernelFanFloor = floor
         }
-        val targetPercent = maxOf(com.kei.pulse.model.ThermalFanFloor.apply(wishedPercent, thermalStatus), kernelFanFloor)
+        val turning = customFanRunning && fanCurveController.spinning
+        val curveHold = if (turning && !settings.fanSmartEnabled) effectiveCurve.holdPercent(sm.roundToInt()) else 0
+        val targetPercent = maxOf(
+            com.kei.pulse.model.ThermalFanFloor.apply(wishedPercent, thermalStatus), kernelFanFloor, curveHold,
+        )
 
         // IDLE-ON-SMART (global Custom fan only — NOT during AutoTDP, where the chip is under game load and the
         // fan↔clock cascade wants the fan ready). In manual passthrough (fan_mode=6) the vendor stops

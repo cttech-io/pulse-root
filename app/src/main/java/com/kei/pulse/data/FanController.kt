@@ -127,7 +127,7 @@ class FanController(
 
     /**
      * The least fan percent that keeps up with the kernel's own table right now, null on any other fan or when root gave no
-     * answer. PULSE overwrites the governor while it drives, so Custom must not run slower than the governor would.
+     * answer. PULSE overwrites the governor while it drives, so Custom must not fall far behind it ([com.kei.pulse.model.KernelFan.floorPercent]).
      */
     fun kernelFloorPercent(spinning: Boolean): Int? {
         val table = hardware.kernelTable ?: return null

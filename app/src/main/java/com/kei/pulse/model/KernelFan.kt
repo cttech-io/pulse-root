@@ -95,17 +95,23 @@ object KernelFan {
         }.maxOrNull() ?: BLIND_STATE
 
     /**
-     * The least fan % Custom may run at for [temps]: the kernel's level for them. A fan that is [spinning] keeps its slowest
+     * The least fan % Custom may run at for [temps]: the kernel's level for a chip [SLACK_MILLIC] cooler, so a quiet curve
+     * can be quieter than the system but never far behind it. The board's sensors (battery, USB) get no slack: they warm
+     * slowly, matter for the battery's life, and PULSE's curve doesn't follow them. A fan that is [spinning] keeps its slowest
      * speed until every sensor is [HOLD_MILLIC] below the point where the kernel starts it, or it would switch on and off
      * while the chip hovers there.
      */
     fun floorPercent(table: Table, temps: Map<String, Int>, spinning: Boolean): Int {
-        val state = stateFor(table, temps)
-        val hold = state == 0 && spinning && stateFor(table, temps.mapValues { it.value + HOLD_MILLIC }) > 0
+        val judged = temps.mapValues { (zone, t) -> if (zone.startsWith("cpu") || zone.startsWith("gpu")) t - SLACK_MILLIC else t }
+        val state = stateFor(table, judged)
+        val hold = state == 0 && spinning && stateFor(table, judged.mapValues { it.value + HOLD_MILLIC }) > 0
         return percentFor(if (hold) 1 else state)
     }
 
     const val HOLD_MILLIC = 5_000
+
+    /** How much hotter than the kernel's own trips the CPU and GPU may get before Custom has to follow them. */
+    const val SLACK_MILLIC = 10_000
 
     /** The kernel's GPU table as a Custom curve: off below 50 °C, then its own levels, and full at PULSE's 90 °C override. */
     val CURVE: FanCurve = FanCurve(

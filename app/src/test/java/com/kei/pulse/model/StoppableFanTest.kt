@@ -75,13 +75,54 @@ class StoppableFanTest {
         assertFalse("a stopped fan waits for its slowest speed", c.spinning)
     }
 
-    @Test fun `the kernel floor lets a cool fan stop and holds a running one until it is clearly cool`() {
-        fun floor(c: Int, spinning: Boolean) = KernelFan.floorPercent(table, mapOf("gpuss-0" to c * 1000), spinning)
-        assertEquals(0, floor(49, spinning = false))
-        assertEquals(16, floor(50, spinning = false))
-        assertEquals(16, floor(46, spinning = true))
-        assertEquals(0, floor(44, spinning = true))
-        assertEquals(KernelFan.percentFor(4), floor(65, spinning = true))
+    @Test fun `the floor follows the kernel 10 degrees behind and holds a turning fan`() {
+        fun floor(c: Int, spinning: Boolean, zone: String = "gpuss-0") = KernelFan.floorPercent(table, mapOf(zone to c * 1000), spinning)
+        assertEquals(0, floor(59, spinning = false))
+        assertEquals(16, floor(60, spinning = false))
+        assertEquals(16, floor(56, spinning = true))
+        assertEquals(0, floor(54, spinning = true))
+        assertEquals(KernelFan.percentFor(4), floor(75, spinning = true))
+        assertEquals(KernelFan.percentFor(4), floor(75, spinning = false, zone = "cpu-0-5-0"))
+        assertEquals("the battery gets no slack", KernelFan.percentFor(7), floor(43, spinning = false, zone = "sys-therm-11"))
+    }
+
+    @Test fun `a turning fan holds until 5 degrees below where its curve starts it`() {
+        assertEquals(16, KernelFan.CURVE.holdPercent(45))
+        assertEquals(0, KernelFan.CURVE.holdPercent(44))
+        assertEquals(16, FanPreset.QUIET.setup.curve.holdPercent(55))
+        assertEquals(0, FanPreset.QUIET.setup.curve.holdPercent(54))
+        FanHardware.setForTest(null)
+        assertEquals("a fan that never stops needs no hold", 0, FanCurve.DEFAULT.holdPercent(80))
+    }
+
+    private fun checkPresets() {
+        val (quiet, balanced, cool) = FanPreset.entries.map { it.setup.curve }
+        for (t in 20..100) {
+            assertTrue("$t", quiet.percentFor(t) <= balanced.percentFor(t) && balanced.percentFor(t) <= cool.percentFor(t))
+            if (t > 20) for (c in listOf(quiet, balanced, cool)) assertTrue("never slower when hotter ($t)", c.percentFor(t) >= c.percentFor(t - 1))
+        }
+        for (p in FanPreset.entries) {
+            assertEquals(100, p.setup.curve.percentFor(FanCurve.THERMAL_OVERRIDE_C))
+            assertEquals("survives being saved", p, FanPreset.of(p.setup.copy(curve = FanCurve.parse(p.setup.curve.serialize()))))
+            assertTrue(p.setup.curve.points.size <= FanCurveEditing.MAX_POINTS)
+        }
+        assertEquals(FanCurve.deviceDefault, balanced)
+    }
+
+    @Test fun `presets are ordered from quiet to cool on LineageOS`() = checkPresets()
+
+    @Test fun `presets are ordered from quiet to cool on stock firmware`() {
+        FanHardware.setForTest(null)
+        checkPresets()
+    }
+
+    @Test fun `Quiet is not overridden by the floor and is really quieter than the system`() {
+        for (t in 20..89) {
+            val floor = KernelFan.floorPercent(table, mapOf("gpuss-0" to t * 1000, "cpu-0-0-0" to t * 1000), spinning = false)
+            assertTrue("$t: floor $floor", FanPreset.QUIET.setup.curve.percentFor(t) >= floor)
+        }
+        assertEquals(0, FanCurve.percentToDuty(FanPreset.QUIET.setup.curve.percentFor(58), 255))
+        assertTrue(FanPreset.QUIET.setup.curve.percentFor(70) < KernelFan.CURVE.percentFor(70))
     }
 
     @Test fun `the fan still goes to full at the thermal override and on a hot battery`() {

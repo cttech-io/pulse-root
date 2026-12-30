@@ -57,10 +57,10 @@ import com.kei.pulse.data.FanController
 import com.kei.pulse.model.FanCurve
 import com.kei.pulse.model.FanCurveEditing
 import com.kei.pulse.model.FanCurveSetup
+import com.kei.pulse.model.FanPreset
 import com.kei.pulse.model.FanCurvePoint
 import com.kei.pulse.model.FanGraphGeometry
 import com.kei.pulse.model.FanTempController
-import com.kei.pulse.model.KernelFan
 import com.kei.pulse.ui.FanCurveEditorBindings
 import com.kei.pulse.ui.theme.LocalPulseStyle
 import kotlin.math.hypot
@@ -283,6 +283,7 @@ private fun ColumnScope.FanSettings(editor: FanCurveEditorBindings, biasState: M
         style = metaStyle(12.sp),
     )
     if (!editor.smartEnabled) {
+        FanPresets(editor)
         // Cooler / Quieter: shifts the whole curve up (cooler, louder) or down (quieter, warmer).
         val bias = biasState.value
         ValueRow("Curve offset", if (bias == 0) "none" else if (bias > 0) "+$bias cooler" else "$bias quieter")
@@ -309,7 +310,6 @@ private fun ColumnScope.FanSettings(editor: FanCurveEditorBindings, biasState: M
         EndLabels("Smoother", "Snappier")
 
         Spacer(Modifier.height(2.dp))
-        ResetCurve(editor)
         // Calibrating needs the fan's speed sensor, which a kernel-driven fan (LineageOS) doesn't have.
         if (!FanController.hardware.kernelGoverned) {
             GhostButton(
@@ -327,41 +327,45 @@ private fun ColumnScope.FanSettings(editor: FanCurveEditorBindings, biasState: M
     }
 }
 
-/** Puts the curve, its offset and its response back to this device's defaults; the same button then undoes it. */
+/** Ready-made curves. Picking one replaces the user's own curve, offset and response; an undo brings those back. */
 @Composable
-private fun ResetCurve(editor: FanCurveEditorBindings) {
-    var before by remember { mutableStateOf<FanCurveSetup?>(null) }
+private fun FanPresets(editor: FanCurveEditorBindings) {
+    var mine by remember { mutableStateOf<FanCurveSetup?>(null) }
     val current = FanCurveSetup(editor.curve, editor.bias, editor.responseStep)
-    val default = FanCurveSetup.deviceDefault
-    // An edit after the reset is newer than what the undo holds: the button resets again.
-    val undo = before.takeIf { current == default }
+    val picked = FanPreset.of(current)
+    // An edit after picking a preset is newer than what the undo holds, so the undo goes away.
+    val undo = mine.takeIf { picked != null }
     fun apply(setup: FanCurveSetup) {
         editor.onCurveChange(setup.curve)
         editor.onBiasChange(setup.bias)
         editor.onResponseStepChange(setup.responseStep)
     }
-    GhostButton(
-        if (undo != null) "Undo reset" else "Reset curve",
-        {
-            if (undo != null) {
-                before = null
-                apply(undo)
-            } else if (current != default) {
-                before = current
-                apply(default)
+    ValueRow("Presets", picked?.label ?: "your own")
+    PSegmented(
+        options = FanPreset.entries.map { Seg(it.label) },
+        selected = picked?.ordinal ?: -1,
+        onSelect = {
+            val preset = FanPreset.entries[it]
+            if (preset != picked) {
+                if (picked == null) mine = current // going from preset to preset keeps the user's own
+                apply(preset.setup)
             }
         },
-        modifier = Modifier.fillMaxWidth(),
+        fill = true,
     )
     Text(
-        when {
-            undo != null -> "Your curve was reset. Undo works until you leave this page."
-            FanController.hardware.kernelGoverned ->
-                "Restores the system's own curve, with no offset and the normal response. Below ${KernelFan.percentFor(1)} % the fan is off."
-            else -> "Restores PULSE's standard curve, with no offset and the normal response."
+        when (picked) {
+            FanPreset.QUIET -> "Quieter for longer: starts later and ramps gently. The chip runs warmer."
+            FanPreset.BALANCED ->
+                if (FanController.hardware.kernelGoverned) "The default: the system's own curve." else "The default: PULSE's standard curve."
+            FanPreset.COOL -> "Better cooling: starts early and ramps fast. Louder."
+            null -> "Balanced is the default: pick it to reset your curve."
         },
         style = metaStyle(12.sp),
     )
+    if (undo != null) {
+        GhostButton("Back to my curve", { mine = null; apply(undo) }, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @Composable
