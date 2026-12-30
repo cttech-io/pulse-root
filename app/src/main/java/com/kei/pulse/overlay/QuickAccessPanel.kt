@@ -813,9 +813,9 @@ private fun modeRadioItem(label: String, tagline: String, selected: Boolean, onS
 
 /**
  * The "PROFILE: Per-Game | Global" control. Unlike [chipNavItem], ←/→ only moves a PENDING highlight and the
- * switch happens on A (or a direct tap — touch is deliberate, no browse hazard): committing Global DELETES the
- * game's per-app profile, and a destructive edit must never fire from D-pad browsing (the bias=SMOOTH incident
- * class). While pending differs from committed, a hint line spells out exactly what A will do.
+ * switch happens on A or a direct tap. Committing Global DELETES the game's per-app profile, so that one needs a
+ * second tap as well: a destructive edit must never fire from D-pad browsing (the bias=SMOOTH incident class) or
+ * from one stray touch. While pending differs from committed, a hint line spells out exactly what A will do.
  */
 private fun scopeNavItem(
     committedIndex: Int,
@@ -832,11 +832,18 @@ private fun scopeNavItem(
         render = { focused ->
             QaFocusRow(focused) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    QaSegmentedRow("Profile", options, shown) { i -> onCommit(i) }
+                    QaSegmentedRow("Profile", options, shown) { i ->
+                        val deletesProfile = i == 1 && committedIndex != 1 && hasProfile
+                        when {
+                            deletesProfile && pending != 1 -> onPending(1)
+                            i == committedIndex -> onPending(null) // tapping the current side calls off the switch
+                            else -> onCommit(i)
+                        }
+                    }
                     if (dirty) {
                         Text(
                             if (shown == 1 && hasProfile) {
-                                "Ⓐ apply — removes this game's profile"
+                                "Ⓐ or tap again — removes this game's profile"
                             } else if (shown == 0) {
                                 "Ⓐ apply — gives this game its own profile"
                             } else {
