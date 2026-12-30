@@ -12,7 +12,10 @@ import java.io.File
  * suite skips them (an Assume, so they report as skipped, never as failures).
  */
 object ShotSupport {
-    fun requireShots() = Assume.assumeTrue("screenshot tests run with -Ppulse.shots=1", System.getProperty("pulse.shots") == "1")
+    /** For a behaviour test that also takes pictures: guard only the [shoot] calls, so the checks always run. */
+    val enabled: Boolean get() = System.getProperty("pulse.shots") == "1"
+
+    fun requireShots() = Assume.assumeTrue("screenshot tests run with -Ppulse.shots=1", enabled)
 
     fun ComposeContentTestRule.shoot(name: String) {
         val dir = File(System.getProperty("pulse.shotsDir") ?: "build/ui2-shots").apply { mkdirs() }

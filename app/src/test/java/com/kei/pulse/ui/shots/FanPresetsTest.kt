@@ -19,7 +19,6 @@ import com.kei.pulse.model.PulseThemeId
 import com.kei.pulse.ui.shots.ShotSupport.shoot
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +36,6 @@ class FanPresetsTest {
     private val mine = FanCurveSetup(FanCurve(listOf(FanCurvePoint(40, 33), FanCurvePoint(85, 90))), bias = -10, responseStep = 25)
     private var setup by mutableStateOf(mine)
 
-    @Before fun only() = ShotSupport.requireShots()
     @After fun reset() = FanHardware.setForTest(null)
 
     private fun show() {
@@ -80,6 +78,7 @@ class FanPresetsTest {
         show()
         everyPresetThenBack()
         rule.onNodeWithText("Auto-calibrate").assertDoesNotExist()
+        if (!ShotSupport.enabled) return
         for (preset in FanPreset.entries) {
             tap(preset.label)
             with(ShotSupport) { rule.shoot("fan-preset-${preset.name.lowercase()}") }
