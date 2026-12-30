@@ -855,7 +855,7 @@ private fun ValuePreviewChips(
 }
 
 @Composable
-private fun ProfileEditorDialog(
+internal fun ProfileEditorDialog(
     baseState: TunerState,
     profile: PerformanceProfile?,
     creatingNewProfile: Boolean,
@@ -864,7 +864,8 @@ private fun ProfileEditorDialog(
     onSave: (String, Map<Int, Int>) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val initialValues = remember(profile?.id, creatingNewProfile, manualMode, baseState.actualValues) {
+    // Not keyed on the live values: a cap changing on the device would throw away what the user has typed or dragged.
+    val initialValues = remember(profile?.id, creatingNewProfile, manualMode, baseState.policies.map { it.id }) {
         baseState.policies.associate { policy ->
             val initialValue = when {
                 creatingNewProfile || manualMode -> baseState.actualValues[policy.id]
