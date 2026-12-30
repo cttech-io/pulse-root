@@ -37,7 +37,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val settings = container.settingsStorage.settings.first()
                 QuickSettingsTileRefresher.requestUpdate(context)
                 if (applyBootValues) container.repository.discardSleepStateAfterReboot()
-                if (settings.sleepProfileEnabled) {
+                if (settings.sleepProfileActive) {
                     SleepProfileMonitorService.start(context)
                 }
                 // Restart the watcher using the SAME rule as the pollLoop keep-alive ([WatcherActivation]):
@@ -53,7 +53,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 if (shouldStart) {
                     ForegroundAppMonitorService.start(context)
                 }
-                if (applyBootValues && settings.applyLastProfileOnBoot) {
+                if (applyBootValues && settings.bootApplyActive) {
                     container.repository.applyPersistedLastValuesOnBoot()
                 }
             } catch (t: Throwable) {

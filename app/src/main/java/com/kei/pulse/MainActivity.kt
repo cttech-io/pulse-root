@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     ) {
         lifecycleScope.launch {
             val settings = container.settingsStorage.settings.first()
-            if (settings.sleepProfileEnabled) {
+            if (settings.sleepProfileActive) {
                 SleepProfileMonitorService.start(this@MainActivity)
             }
         }
@@ -712,6 +712,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             ForegroundAppMonitorService.start(this)
+            // The sleep service stops itself when PULSE goes off, so switching it back on has to start it again.
+            if (enabled && viewModel.settings.value.sleepProfileEnabled) startSleepProfileMonitor()
             if (enabled) maybePromptBatteryExemption()
         }
     }

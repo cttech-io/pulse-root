@@ -66,10 +66,9 @@ class SleepProfileMonitorService : Service() {
             // The last process may have died asleep: with the screen already on no wake broadcast is coming, so put the
             // pre-sleep clocks back now. Before the stop below, or turning the feature off would strand them.
             if (getSystemService<android.os.PowerManager>()?.isInteractive == true) restoreUnrestoredClocks()
-            val settings = container.settingsStorage.settings.first()
-            if (!settings.sleepProfileEnabled) {
-                stopSelf()
-            }
+            // Stay only while there is a job: turning the feature or PULSE itself off ends the service.
+            container.settingsStorage.settings.first { !it.sleepProfileActive }
+            stopSelf()
         }
         return START_STICKY
     }
@@ -105,7 +104,7 @@ class SleepProfileMonitorService : Service() {
             transitionMutex.withLock {
                 val settings = container.settingsStorage.settings.first()
                 val profileId = settings.sleepProfileId
-                if (!settings.sleepProfileEnabled || profileId == null) return@withLock
+                if (!settings.sleepProfileActive || profileId == null) return@withLock
                 runCatching { container.repository.applySleepProfile(profileId) }.fold(
                     onSuccess = { PulseLog.i(TAG, "sleep apply profile=$profileId ok=true") },
                     onFailure = { PulseLog.e(TAG, "sleep apply profile=$profileId FAILED", it) },
@@ -116,13 +115,15 @@ class SleepProfileMonitorService : Service() {
 
     private fun restorePreSleepState() {
         serviceScope.launch {
-            if (container.settingsStorage.settings.first().sleepProfileEnabled) restoreUnrestoredClocks()
+            restoreUnrestoredClocks()
         }
     }
 
     /** Put the pre-sleep clocks back if a sleep apply is still waiting for it; otherwise touch nothing. */
     private suspend fun restoreUnrestoredClocks() {
         transitionMutex.withLock {
+            // PULSE is off: the hand-back to stock owns the clocks, and the user's caps must not land on top of it.
+            if (!container.settingsStorage.settings.first().pulseEnabled) return@withLock
             // SCREEN_ON and USER_PRESENT both land here: the first restores, the second has nothing left to do.
             if (!container.repository.hasUnrestoredSleepState()) return@withLock
             // Waking puts the pre-sleep caps back, which widens the GPU floor like any apply. Re-pin the

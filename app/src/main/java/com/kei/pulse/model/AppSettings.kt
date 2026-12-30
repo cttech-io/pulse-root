@@ -199,4 +199,10 @@ data class AppSettings(
     val rgbManualLeftBrightness: Float = 1f,
     val rgbManualRightColor: Int = 0xFF3F6BFF.toInt(),
     val rgbManualRightBrightness: Float = 1f,
-)
+) {
+    /** The sleep profile may touch the clocks: switched on, and PULSE itself is on. */
+    val sleepProfileActive: Boolean get() = pulseEnabled && sleepProfileEnabled
+
+    /** The last clocks go back on at boot: asked for, and PULSE itself is on. */
+    val bootApplyActive: Boolean get() = pulseEnabled && applyLastProfileOnBoot
+}
