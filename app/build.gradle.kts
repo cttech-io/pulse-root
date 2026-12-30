@@ -57,9 +57,10 @@ android {
 
     buildTypes {
         debug {
-            if (hasReleaseSigningConfig) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // Debuggable builds never carry the release key or the release's app id: signed alike, one would install
+            // over a release and open its data (and its root access) to anything with adb.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
         }
 
         release {

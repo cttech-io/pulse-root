@@ -372,9 +372,9 @@ Settings, Diagnostics & About, Share diagnostics. Crash reports are always in th
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Debug APK lands in `app/build/outputs/apk/debug/`. A signing config is picked up automatically from `ANDROID_KEYSTORE_*` environment variables or `local.properties` when present; without it, debug builds use the default debug key.
+Debug APK lands in `app/build/outputs/apk/debug/`. Debug builds always use the default debug key and their own app id (`com.kei.pulse.debug`). Release builds are signed from the `ANDROID_KEYSTORE_*` environment variables or `local.properties` when present.
 
-GitHub Actions runs the unit tests and builds a debug APK on every push. Debug builds are signed with a different key from the releases, so they won't install over one.
+GitHub Actions runs the unit tests and builds a debug APK on every push. A debug build installs next to a release instead of over it. Switch PULSE off in one before using the other: two copies would fight over the same clocks and fan.
 
 ---
 
