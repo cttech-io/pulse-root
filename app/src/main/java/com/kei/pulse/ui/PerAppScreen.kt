@@ -83,6 +83,7 @@ fun PerAppScreen(
     /** Per-app overlay choices: package → show (true) / hide (false); absent = follow the global switches. */
     overlayOverrides: Map<String, Boolean> = emptyMap(),
     onSetOverlayOverride: (String, Boolean?) -> Unit = { _, _ -> },
+    profilesOn: Boolean = true,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -129,7 +130,11 @@ fun PerAppScreen(
         ) {
             com.kei.pulse.ui.v2.ScreenTitle(
                 title = "Games",
-                subtitle = if (setUp == 0) "Per-game profiles" else "Per-game profiles · $setUp set up",
+                subtitle = when {
+                    setUp == 0 -> "Per-game profiles"
+                    profilesOn -> "Per-game profiles · $setUp set up"
+                    else -> "Per-game profiles · $setUp set up, switched off in Settings"
+                },
             )
             Text(
                 text = "Tap a game to give it its own mode, frame target, fan and overlay. Games you've set up are listed first.",

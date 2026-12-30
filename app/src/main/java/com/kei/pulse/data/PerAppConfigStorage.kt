@@ -29,6 +29,8 @@ private val Context.perAppDataStore by preferencesDataStore(
 class PerAppConfigStorage(private val context: Context) {
 
     private val enabledKey = booleanPreferencesKey("per_app_enabled")
+    /** Set by the first use of the switch since it began to matter; see [enabled]. */
+    private val switchCountsKey = booleanPreferencesKey("per_app_switch_counts")
     private val configsKey = stringPreferencesKey("per_app_configs")
     private val restoreKey = stringPreferencesKey("per_app_restore")
     private val switchNoticesKey = booleanPreferencesKey("per_app_switch_notices")
@@ -109,9 +111,17 @@ class PerAppConfigStorage(private val context: Context) {
         }
     }
 
-    val enabled: Flow<Boolean> = context.perAppDataStore.data.map { preferences ->
-        preferences[enabledKey] ?: false
-    }
+    /**
+     * The "Use per-game profiles" switch. Up to 2.0.4-su.7 profiles applied whatever it said, so an "off" saved by one
+     * of those versions was never felt: with profiles set up it reads as on until the user next uses the switch.
+     */
+    val enabled: Flow<Boolean> = context.perAppDataStore.data.map(::switchedOn)
+
+    private fun switchedOn(preferences: androidx.datastore.preferences.core.Preferences): Boolean = switchedOn(
+        saved = preferences[enabledKey] ?: false,
+        usedSinceItCounts = preferences[switchCountsKey] ?: false,
+        hasConfigs = { PerAppConfigCodec.decode(json, preferences[configsKey]).configs.isNotEmpty() },
+    )
 
     /** Whether the watcher shows a toast + notification update on every profile switch. */
     val switchNotices: Flow<Boolean> = context.perAppDataStore.data.map { preferences ->
@@ -128,6 +138,11 @@ class PerAppConfigStorage(private val context: Context) {
         PerAppConfigCodec.decode(json, preferences[configsKey]).configs
     }
 
+    /** The profiles in force: [configs] while the switch is on, none while it is off. Off never deletes anything. */
+    val activeConfigs: Flow<List<PerAppConfig>> = context.perAppDataStore.data.map { preferences ->
+        if (switchedOn(preferences)) PerAppConfigCodec.decode(json, preferences[configsKey]).configs else emptyList()
+    }
+
     val restoreState: Flow<PerAppRestoreState?> = context.perAppDataStore.data.map { preferences ->
         preferences[restoreKey]
             ?.let { raw -> runCatching { json.decodeFromString<PerAppRestoreState>(raw) }.getOrNull() }
@@ -136,6 +151,7 @@ class PerAppConfigStorage(private val context: Context) {
     suspend fun persistEnabled(enabled: Boolean) {
         context.perAppDataStore.edit { preferences ->
             preferences[enabledKey] = enabled
+            preferences[switchCountsKey] = true
         }
     }
 
@@ -159,5 +175,11 @@ class PerAppConfigStorage(private val context: Context) {
                 preferences[restoreKey] = json.encodeToString(state)
             }
         }
+    }
+
+    internal companion object {
+        /** The rule behind [enabled]. */
+        fun switchedOn(saved: Boolean, usedSinceItCounts: Boolean, hasConfigs: () -> Boolean): Boolean =
+            saved || (!usedSinceItCounts && hasConfigs())
     }
 }

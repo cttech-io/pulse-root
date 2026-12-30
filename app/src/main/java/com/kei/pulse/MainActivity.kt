@@ -165,10 +165,10 @@ class MainActivity : ComponentActivity() {
                     val perGameCount = com.kei.pulse.ui.rememberInstalledGames(perAppConfigs)
                     val perAppSwitchNotices = viewModel.perAppSwitchNotices.collectAsStateWithLifecycle().value
 
-                    // Existing per-app bindings must engage on launch even if the master toggle was never
-                    // flipped — the watcher self-stops if nothing needs it. (Per-app comes first.)
-                    LaunchedEffect(perAppConfigs.isNotEmpty()) {
-                        if (perAppConfigs.isNotEmpty() &&
+                    // Profiles in force must engage on launch — the watcher self-stops if nothing needs it.
+                    val profilesInForce = perAppEnabled && perAppConfigs.isNotEmpty()
+                    LaunchedEffect(profilesInForce) {
+                        if (profilesInForce &&
                             ForegroundAppMonitorService.hasUsageAccess(this@MainActivity)
                         ) {
                             ForegroundAppMonitorService.start(this@MainActivity)
@@ -256,6 +256,7 @@ class MainActivity : ComponentActivity() {
                         games = {
                         PerAppScreen(
                             configs = perAppConfigs,
+                            profilesOn = perAppEnabled,
                             learnedPackages = viewModel.autoTdpLearnedPackages.collectAsStateWithLifecycle().value,
                             profiles = state.displayProfiles,
                             batteryCapacityWh = batteryWh,
@@ -373,7 +374,7 @@ class MainActivity : ComponentActivity() {
                             tierNotApplied = viewModel.tierNotApplied.collectAsStateWithLifecycle().value,
                             usageAccessMissing = com.kei.pulse.appwatch.WatcherActivation.usageAccessMissing(
                                 perAppEnabled = perAppEnabled,
-                                hasPerAppConfigs = perAppConfigs.isNotEmpty(),
+                                hasPerAppConfigs = profilesInForce,
                                 settings = settings,
                                 hasUsageAccess = usageAccessGranted.value,
                             ),

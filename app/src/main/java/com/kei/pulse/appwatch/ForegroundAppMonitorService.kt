@@ -453,7 +453,19 @@ class ForegroundAppMonitorService : Service() {
      */
     private suspend fun applyScopeCommit(perGame: Boolean) {
         val pkg = boundPackage ?: lastForeground
-        val existing = pkg?.let { p -> container.perAppConfigStorage.configs.first().firstOrNull { it.packageName == p } }
+        val store = container.perAppConfigStorage
+        val saved = pkg?.let { p -> store.configs.first().firstOrNull { it.packageName == p } }
+        val switchedOn = store.enabled.first()
+        if (perGame && saved != null && !switchedOn) {
+            // The game has a profile that the "Use per-game profiles" switch keeps out of force: bring it back as it
+            // is, never replace it with a fresh one.
+            store.persistEnabled(true)
+            quickAccess.updatePerApp(saved)
+            handleForegroundChange(saved.packageName, force = true)
+            com.kei.pulse.data.PulseLog.i("PulseQA", "ScopeCommit PER-GAME: profiles switched on, ${saved.packageName} keeps its own")
+            return
+        }
+        val existing = saved?.takeIf { switchedOn }
         val settings = container.settingsStorage.settings.first()
         when (val plan = QuickAccessScope.scopeCommitPlan(perGame, pkg, existing, settings)) {
             is QuickAccessScope.ScopeCommit.DeleteProfile -> {
@@ -1792,7 +1804,7 @@ class ForegroundAppMonitorService : Service() {
             // enough to see the app actually in front, and resume every binding kind the bind path would.
             val foreground = currentForegroundPackage(RECOVERY_EVENT_WINDOW_MS)?.takeUnless { isNeutralForeground(it) }
             val cfg = foreground?.let { fg ->
-                container.perAppConfigStorage.configs.first().firstOrNull { it.packageName == fg }
+                container.perAppConfigStorage.activeConfigs.first().firstOrNull { it.packageName == fg }
             }
             transitionMutex.withLock {
                 if (foreground != null && bindEngages(foreground, cfg)) {
@@ -1804,9 +1816,8 @@ class ForegroundAppMonitorService : Service() {
         }
         while (serviceScope.isActive) {
             val perAppEnabled = container.perAppConfigStorage.enabled.first()
-            // Any saved per-app binding keeps the watcher alive so it ALWAYS engages and overrides the
-            // global mode — a binding must never sit inert behind the master toggle ("per-app comes first").
-            val hasPerAppConfigs = container.perAppConfigStorage.configs.first().isNotEmpty()
+            // Any profile in force keeps the watcher alive so it engages and overrides the global mode.
+            val hasPerAppConfigs = container.perAppConfigStorage.activeConfigs.first().isNotEmpty()
             val settings = container.settingsStorage.settings.first()
             if (!settings.pulseEnabled) {
                 // Master flipped OFF mid-run — revert to stock and stop the service.
@@ -1866,6 +1877,10 @@ class ForegroundAppMonitorService : Service() {
                 continue
             }
             maybeMigrateDualRefreshGlobals(settings)
+            // Profiles switched off while a game is on its own one (PULSE open on a second screen): let go of it now.
+            if (!perAppEnabled && boundConfig != null && abRun == null && sweepRun == null && govRun == null) {
+                boundPackage?.let { handleForegroundChange(it, force = true) }
+            }
             val foreground = currentForegroundPackage()
             overlayForeground = foreground
             if (foreground != null && foreground != lastForeground) {
@@ -4118,7 +4133,7 @@ class ForegroundAppMonitorService : Service() {
      */
     private suspend fun handleForegroundChange(foreground: String, force: Boolean = false) {
         transitionMutex.withLock {
-            val config = container.perAppConfigStorage.configs.first()
+            val config = container.perAppConfigStorage.activeConfigs.first()
                 .firstOrNull { it.packageName == foreground }
             val engages = bindEngages(foreground, config)
             when {

@@ -46,7 +46,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 // across a reboot until the app was reopened.)
                 shouldStart = WatcherActivation.shouldRun(
                     perAppEnabled = container.perAppConfigStorage.enabled.first(),
-                    hasPerAppConfigs = container.perAppConfigStorage.configs.first().isNotEmpty(),
+                    hasPerAppConfigs = container.perAppConfigStorage.activeConfigs.first().isNotEmpty(),
                     settings = settings,
                     hasUsageAccess = ForegroundAppMonitorService.hasUsageAccess(context),
                 )
