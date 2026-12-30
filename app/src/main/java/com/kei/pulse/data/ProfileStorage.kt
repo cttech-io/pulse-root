@@ -26,6 +26,8 @@ private val Context.dataStore by preferencesDataStore(
 class ProfileStorage(private val context: Context) {
 
     private val profilesKey = stringPreferencesKey("user_profiles")
+    /** The raw setup list, set aside ONCE if it was ever unreadable as a whole (never overwritten). */
+    private val unreadableProfilesKey = stringPreferencesKey("user_profiles_unreadable")
     private val lastValuesKey = stringPreferencesKey("last_values")
     private val customValuesKey = stringPreferencesKey("custom_values")
     private val selectedProfileKey = stringPreferencesKey("selected_profile")
@@ -76,33 +78,42 @@ class ProfileStorage(private val context: Context) {
         preferences[sleepRestoreDisplayProfileKey]
     }
 
-    suspend fun saveProfile(profile: PerformanceProfile) {
+    /** Read-modify-write of the setup list that can never lose an entry this build can't read. */
+    private suspend fun editProfiles(
+        replacedIds: Set<String> = emptySet(),
+        transform: (List<PerformanceProfile>) -> List<PerformanceProfile>,
+    ) {
         context.dataStore.edit { preferences ->
-            val current = ProfileStorageCodec.parseProfiles(preferences[profilesKey]).toMutableList()
-            current.removeAll { it.id == profile.id }
-            current.add(profile)
-            preferences[profilesKey] = ProfileStorageCodec.encodeProfiles(normalizeOrders(current))
+            val decoded = ProfileStorageCodec.decodeProfiles(preferences[profilesKey])
+            decoded.unreadable?.let { raw ->
+                if (preferences[unreadableProfilesKey] == null) preferences[unreadableProfilesKey] = raw
+                PulseLog.e("PulseStore", "saved setup list unreadable — set aside (${raw.length} chars) before writing")
+            }
+            if (decoded.kept.isNotEmpty()) {
+                PulseLog.w("PulseStore", "${decoded.kept.size} saved setup(s) unreadable by this build — kept as-is")
+            }
+            preferences[profilesKey] =
+                ProfileStorageCodec.encodeProfiles(transform(decoded.profiles), decoded.kept, replacedIds)
         }
+    }
+
+    suspend fun saveProfile(profile: PerformanceProfile) {
+        editProfiles { current -> normalizeOrders(current.filterNot { it.id == profile.id } + profile) }
     }
 
     suspend fun deleteProfile(profileId: String) {
-        context.dataStore.edit { preferences ->
-            val current = ProfileStorageCodec.parseProfiles(preferences[profilesKey]).filterNot { it.id == profileId }
-            preferences[profilesKey] = ProfileStorageCodec.encodeProfiles(normalizeOrders(current))
-        }
+        editProfiles(replacedIds = setOf(profileId)) { current -> normalizeOrders(current.filterNot { it.id == profileId }) }
     }
 
     suspend fun replaceProfiles(profiles: List<PerformanceProfile>) {
-        context.dataStore.edit { preferences ->
-            preferences[profilesKey] = ProfileStorageCodec.encodeProfiles(
-                profiles.mapIndexed { index, profile ->
-                    profile.copy(
-                        order = index,
-                        isEditable = true,
-                        isDeletable = profile.source != ProfileSource.VIRTUAL,
-                    )
-                },
-            )
+        editProfiles {
+            profiles.mapIndexed { index, profile ->
+                profile.copy(
+                    order = index,
+                    isEditable = true,
+                    isDeletable = profile.source != ProfileSource.VIRTUAL,
+                )
+            }
         }
     }
 
