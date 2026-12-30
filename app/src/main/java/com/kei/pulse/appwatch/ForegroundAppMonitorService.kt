@@ -1733,8 +1733,7 @@ class ForegroundAppMonitorService : Service() {
         // choice every time (2026-11-14, RP6).
         if (!container.settingsStorage.settings.first().pulseEnabled) {
             if (!container.settingsStorage.stockHandBackDone()) {
-                transitionMutex.withLock { revertToStock() }
-                container.settingsStorage.persistStockHandBackDone()
+                if (!handBackToStock()) return pollLoop()
             } else {
                 com.kei.pulse.data.PulseLog.d("PulseXition", "master off — already handed back; leaving the device alone")
             }
@@ -1811,8 +1810,7 @@ class ForegroundAppMonitorService : Service() {
             if (!settings.pulseEnabled) {
                 // Master flipped OFF mid-run — revert to stock and stop the service.
                 abAbort("master-off")
-                transitionMutex.withLock { revertToStock() }
-                container.settingsStorage.persistStockHandBackDone()
+                if (!handBackToStock()) return pollLoop()
                 stopSelf()
                 return
             }
@@ -4357,7 +4355,39 @@ class ForegroundAppMonitorService : Service() {
      * captured pre-PULSE governor/refresh restored. Drops AutoTDP/per-app and the overlay. Idempotent, so a
      * service that gets started while the master is off can safely run it again before stopping.
      */
-    private suspend fun revertToStock() {
+    /**
+     * Master off: hand the device back, retrying a clock reset that failed, and record it as done ONLY once it worked —
+     * otherwise PULSE's caps stayed on with nothing left to undo them. Still failing after every try: the snapshot and
+     * the "not done" flag stay, so the next service start (the app opening, a reboot) tries again.
+     *
+     * False = the user turned PULSE back on meanwhile: the caller starts the loop over as a fresh process would, which
+     * picks the kept snapshot up again.
+     */
+    private suspend fun handBackToStock(): Boolean {
+        val result = com.kei.pulse.model.HandBack.masterOff(
+            tries = STOCK_HAND_BACK_TRIES,
+            stillOff = { !container.settingsStorage.settings.first().pulseEnabled },
+            revert = { transitionMutex.withLock { revertToStock() } },
+            pause = { delay(STOCK_HAND_BACK_RETRY_MS) },
+        )
+        when (result) {
+            com.kei.pulse.model.HandBack.MasterOff.HANDED_BACK -> container.settingsStorage.persistStockHandBackDone()
+            com.kei.pulse.model.HandBack.MasterOff.FAILED -> com.kei.pulse.data.PulseLog.e(
+                "PulseXition",
+                "master off: the clock reset still fails after $STOCK_HAND_BACK_TRIES tries — kept as not done, retried at the next start",
+            )
+            com.kei.pulse.model.HandBack.MasterOff.SWITCHED_BACK_ON -> {
+                lastForeground = null
+                candidatePackage = null
+                candidateConfirmCount = 0
+                return false
+            }
+        }
+        return true
+    }
+
+    /** False = the clock reset failed: the pre-game snapshot is kept so [handBackToStock] can try again. */
+    private suspend fun revertToStock(): Boolean {
         deadman.disarm("master off") // this IS the full hand-back; the service stops right after
         // The joystick lights too: PULSE's colour and brightness, and the light switch if PULSE turned it on
         // (picking an RGB mode switches the lights on; master off must not leave them lit).
@@ -4366,7 +4396,7 @@ class ForegroundAppMonitorService : Service() {
         if (autoTdpPackage != null) stopAutoTdp() // drop the Game-Mode fps cap + reopen the clocks
         clearBoundReassert() // Bug 9: release any held Custom/tier cap locks (incl. the prime scaling_min) to stock
         // Uncap the CPU/GPU clocks to the stock profile (full freq + stock writability handed back to the HAL).
-        container.repository.applyDisplayProfileById(ProfileStateResolver.STOCK_PROFILE_ID)
+        val clocksReset = container.repository.applyDisplayProfileById(ProfileStateResolver.STOCK_PROFILE_ID)
         // Stop driving the Custom fan (its loop + the 1.4 fan agent) BEFORE Smart is written, or either could re-pin
         // the duty against the vendor curve until the service stops — the screen-off hand-back's order. An
         // unconfirmed Smart stays pending, so the teardown retries it.
@@ -4380,9 +4410,17 @@ class ForegroundAppMonitorService : Service() {
             refreshRateController.restoreStock(restore.capturedRefreshOrUnset)
             restore.governor?.let { governorController.setGovernorRaw(ensurePolicies(), it) }
         }
-        container.perAppConfigStorage.persistRestoreState(null)
-        // Master-off is a full hand-back to stock — record it and clear any latched restore-miss (clean slate).
-        com.kei.pulse.data.PulseLog.i("PulseXition", "revert-to-stock (master off) pkg=${boundPackage ?: "-"}")
+        if (clocksReset.isSuccess) {
+            container.perAppConfigStorage.persistRestoreState(null)
+            // Master-off is a full hand-back to stock — record it and clear any latched restore-miss (clean slate).
+            com.kei.pulse.data.PulseLog.i("PulseXition", "revert-to-stock (master off) pkg=${boundPackage ?: "-"}")
+        } else {
+            com.kei.pulse.data.PulseLog.e(
+                "PulseXition",
+                "revert-to-stock (master off) pkg=${boundPackage ?: "-"}: clock reset FAILED, snapshot kept",
+                clocksReset.exceptionOrNull(),
+            )
+        }
         restoreMissLive = false
         restoreMissEvidenceLive = ""
         boundPackage = null
@@ -4392,6 +4430,7 @@ class ForegroundAppMonitorService : Service() {
         overlay.hide()
         quickAccess.hide()
         comboJob?.cancel()
+        return clocksReset.isSuccess
     }
 
     /**
@@ -4482,23 +4521,27 @@ class ForegroundAppMonitorService : Service() {
         // the #1 bug class — now SELF-REPORTED as a restore-miss anomaly instead of a silent device-vs-UI
         // divergence. One-shot per game-exit ⇒ it can never lag the poll loop.
         val verify = verifyRestore(restore)
-        val miss = verify.miss
+        val clocksOwed = exitTier != null || restore.values.isNotEmpty()
+        val miss = com.kei.pulse.model.HandBack.miss(verify.miss, clocksOwed, clocksWritten = reapplied)
         // A restore over a BROKEN root channel proves nothing: every write failed and every readback was
         // null, which the verify used to skip — logging ok=true and then deleting the only record of the
         // pre-game state (2026-11-14 audit). Keep the snapshot and retry once the channel is healthy.
         val channelDown = !rootChannelHealthy() ||
             (verify.readbacks == 0 && com.kei.pulse.data.PulseRootHealth.consecutiveFailures > 0)
-        if (channelDown && restoreRetries < RESTORE_RETRY_LIMIT) {
+        // A clock write that failed over a HEALTHY channel is just as unproven: the snapshot is still the only record.
+        val clocksFailed = clocksOwed && !reapplied
+        val next = com.kei.pulse.model.HandBack.exit(channelDown || clocksFailed, restoreRetries, RESTORE_RETRY_LIMIT)
+        if (next == com.kei.pulse.model.HandBack.Exit.KEEP_AND_RETRY) {
             restoreRetries++
             restoreRetryPkg = pkg ?: "-"
             com.kei.pulse.data.PulseLog.w(
                 "PulseXition",
-                "exit pkg=${pkg ?: "-"} restored=${restoreSummary(restore)} ok=unverified — root channel down; " +
+                "exit pkg=${pkg ?: "-"} restored=${restoreSummary(restore)} ok=unverified — ${if (channelDown) "root channel down" else "clock write failed"}; " +
                     "pre-game snapshot kept, retry $restoreRetries/$RESTORE_RETRY_LIMIT when it recovers",
             )
             return
         }
-        if (channelDown) {
+        if (next == com.kei.pulse.model.HandBack.Exit.GIVE_UP) {
             com.kei.pulse.data.PulseLog.e("PulseXition", "exit pkg=${pkg ?: "-"} restore still unverified after $RESTORE_RETRY_LIMIT tries — giving up")
         }
         restoreRetryPkg = null
@@ -4721,6 +4764,9 @@ class ForegroundAppMonitorService : Service() {
         private const val FAN_TEMP_MISSING_LIMIT = 5
         /** Unverifiable game-exit restores retried before giving up (each waits for a healthy channel). */
         private const val RESTORE_RETRY_LIMIT = 10
+        /** Master-off clock resets tried before the service stops and leaves it to the next start. */
+        private const val STOCK_HAND_BACK_TRIES = 5
+        private const val STOCK_HAND_BACK_RETRY_MS = 2_000L
         /** Ticks between retries of an unconfirmed vendor-Smart hand-back. */
         private const val FAN_RELEASE_RETRY_TICKS = 5
 
@@ -4869,10 +4915,6 @@ class ForegroundAppMonitorService : Service() {
                 context,
                 Intent(context, ForegroundAppMonitorService::class.java),
             )
-        }
-
-        fun stop(context: Context) {
-            context.stopService(Intent(context, ForegroundAppMonitorService::class.java))
         }
     }
 }
