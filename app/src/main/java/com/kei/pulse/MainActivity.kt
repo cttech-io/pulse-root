@@ -838,9 +838,9 @@ class MainActivity : ComponentActivity() {
 
     private fun setPerAppProfilesEnabled(enabled: Boolean) {
         if (!enabled) {
-            viewModel.setPerAppEnabled(false) {
-                ForegroundAppMonitorService.stop(this)
-            }
+            // Never stop the watcher here: it also drives the Custom fan, RGB, AutoTDP, the overlay and Quick Access.
+            // Its poll loop hands a bound game back and stops itself once nothing needs it (WatcherActivation).
+            viewModel.setPerAppEnabled(false)
             return
         }
         if (!ForegroundAppMonitorService.hasUsageAccess(this)) {
