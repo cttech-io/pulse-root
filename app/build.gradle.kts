@@ -35,8 +35,8 @@ android {
         applicationId = "com.kei.pulse"
         minSdk = 31
         targetSdk = 34
-        versionCode = 323
-        versionName = "2.0.4-su.7"
+        versionCode = 324
+        versionName = "2.0.4-su.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
