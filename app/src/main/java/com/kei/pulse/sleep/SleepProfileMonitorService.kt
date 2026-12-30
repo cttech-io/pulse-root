@@ -63,6 +63,9 @@ class SleepProfileMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         serviceScope.launch {
+            // The last process may have died asleep: with the screen already on no wake broadcast is coming, so put the
+            // pre-sleep clocks back now. Before the stop below, or turning the feature off would strand them.
+            if (getSystemService<android.os.PowerManager>()?.isInteractive == true) restoreUnrestoredClocks()
             val settings = container.settingsStorage.settings.first()
             if (!settings.sleepProfileEnabled) {
                 stopSelf()
@@ -113,22 +116,27 @@ class SleepProfileMonitorService : Service() {
 
     private fun restorePreSleepState() {
         serviceScope.launch {
-            transitionMutex.withLock {
-                val settings = container.settingsStorage.settings.first()
-                if (!settings.sleepProfileEnabled) return@withLock
-                // Waking puts the pre-sleep caps back, which widens the GPU floor like any apply. Re-pin the
-                // user's ambient floors — unless a game session is live (it owns the clocks; its own exit
-                // restore does the re-pin).
-                val floors = if (container.perAppConfigStorage.restoreState.first() != null) {
-                    com.kei.pulse.model.FloorPlan.Apply.Release
-                } else {
-                    container.repository.ambientFloors()
-                }
-                runCatching { container.repository.restorePreSleepState(floors) }.fold(
-                    onSuccess = { PulseLog.i(TAG, "wake restore ok=true") },
-                    onFailure = { PulseLog.e(TAG, "wake restore FAILED — device may hold the sleep profile", it) },
-                )
+            if (container.settingsStorage.settings.first().sleepProfileEnabled) restoreUnrestoredClocks()
+        }
+    }
+
+    /** Put the pre-sleep clocks back if a sleep apply is still waiting for it; otherwise touch nothing. */
+    private suspend fun restoreUnrestoredClocks() {
+        transitionMutex.withLock {
+            // SCREEN_ON and USER_PRESENT both land here: the first restores, the second has nothing left to do.
+            if (!container.repository.hasUnrestoredSleepState()) return@withLock
+            // Waking puts the pre-sleep caps back, which widens the GPU floor like any apply. Re-pin the
+            // user's ambient floors — unless a game session is live (it owns the clocks; its own exit
+            // restore does the re-pin).
+            val floors = if (container.perAppConfigStorage.restoreState.first() != null) {
+                com.kei.pulse.model.FloorPlan.Apply.Release
+            } else {
+                container.repository.ambientFloors()
             }
+            runCatching { container.repository.restorePreSleepState(floors) }.fold(
+                onSuccess = { PulseLog.i(TAG, "wake restore ok=true") },
+                onFailure = { PulseLog.e(TAG, "wake restore FAILED — device may hold the sleep profile", it) },
+            )
         }
     }
 

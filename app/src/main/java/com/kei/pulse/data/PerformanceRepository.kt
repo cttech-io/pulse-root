@@ -624,6 +624,12 @@ class PerformanceRepository(
             if (persistNormalState) {
                 profileStorage.persistLastValues(filtered)
                 profileStorage.persistLastAppliedDisplayProfile(appliedDisplayProfileId)
+                // The sleep profile is off the device now, so an older unrestored pre-sleep snapshot is out of date:
+                // kept, the next sleep would hold on to it and the next wake would undo this apply.
+                val unrestored = profileStorage.sleepRestoreValues.first()
+                if (unrestored.isNotEmpty() && filtered.keys.containsAll(unrestored.keys)) {
+                    profileStorage.clearSleepRestoreState()
+                }
             }
             // Snapshot the user's Custom setup so cycling away to a preset and back restores it.
             if (persistAsCustom) {
@@ -659,11 +665,14 @@ class PerformanceRepository(
         }
         val sleepProfile = state.displayProfiles.firstOrNull { profile -> profile.id == profileId }
             ?: return Result.failure(IllegalStateException("Sleep profile is unavailable"))
-        val currentValues = detector.readCurrentMaxValues(state.policies)
-        profileStorage.persistSleepRestoreState(
-            values = currentValues,
-            profileId = state.activeDisplayProfileId ?: state.lastAppliedDisplayProfileId,
-        )
+        // An unrestored snapshot is the TRUE pre-sleep state (that wake restore was missed or failed, so the device
+        // still holds the sleep profile): capturing now would record the sleep clocks as the user's own.
+        if (!hasUnrestoredSleepState()) {
+            profileStorage.persistSleepRestoreState(
+                values = readAppliedValues().values, // a heat-throttled reading is corrected, not saved as a cap
+                profileId = state.activeDisplayProfileId ?: state.lastAppliedDisplayProfileId,
+            )
+        }
         return applyValuesInternal(
             policies = state.policies,
             selectedValues = sleepProfile.maxFrequencies,
@@ -673,6 +682,12 @@ class PerformanceRepository(
             floors = FloorPlan.Apply.Release, // asleep: nothing to hold; the wake restore puts floors back
         )
     }
+
+    /** Did a sleep apply record the pre-sleep clocks without a wake putting them back yet? */
+    suspend fun hasUnrestoredSleepState(): Boolean = profileStorage.sleepRestoreValues.first().isNotEmpty()
+
+    /** A reboot already took the sleep profile off the device, so its snapshot has nothing left to undo. */
+    suspend fun discardSleepStateAfterReboot() = profileStorage.clearSleepRestoreState()
 
     /** [floors]: what the wake hand-back must leave pinned (the caller knows whether a game is bound). */
     suspend fun restorePreSleepState(floors: FloorPlan.Apply): Result<ApplyOutcome> {

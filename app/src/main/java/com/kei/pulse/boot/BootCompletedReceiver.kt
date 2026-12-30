@@ -36,6 +36,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val container = AppContainer(context)
                 val settings = container.settingsStorage.settings.first()
                 QuickSettingsTileRefresher.requestUpdate(context)
+                if (applyBootValues) container.repository.discardSleepStateAfterReboot()
                 if (settings.sleepProfileEnabled) {
                     SleepProfileMonitorService.start(context)
                 }
