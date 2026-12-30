@@ -42,8 +42,11 @@ class CpuPolicyDetector(
         val cpuInfoMax = readText("$policyPath/cpuinfo_max_freq")?.toIntOrNull()
         val scalingMax = readText(scalingMaxPath)?.toIntOrNull()
         val timeInStateMax = readTimeInStateMax("$policyPath/stats/time_in_state")
-        val minFreq = readText("$policyPath/scaling_min_freq")?.toIntOrNull()
+        // The hardware minimum, NOT scaling_min_freq: that is the live floor, which PULSE itself raises. Reading it
+        // here after a restart made "clear the floor" write the raised value back.
+        val minFreq = readText("$policyPath/cpuinfo_min_freq")?.toIntOrNull()
             ?: rawSupported.firstOrNull()
+            ?: readText("$policyPath/scaling_min_freq")?.toIntOrNull()
             ?: 0
         val supported = rawSupported.ifEmpty {
             buildFallbackFrequencies(

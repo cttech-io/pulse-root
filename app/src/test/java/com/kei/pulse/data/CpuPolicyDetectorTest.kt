@@ -139,8 +139,28 @@ class CpuPolicyDetectorTest {
         val result = detector.detectPolicies().single()
 
         assertEquals(2_016_000, result.currentMaxFreq)
-        assertEquals(1_459_200, result.minFreq)
+        assertEquals(307_200, result.minFreq)
         assertEquals(listOf(307200, 614400, 902400, 1209600, 1459200, 2016000), result.supportedFrequencies)
+    }
+
+    @Test
+    fun `clearing a CPU floor after a restart writes the hardware minimum`() {
+        val base = "/sys/devices/system/cpu/cpufreq/policy0"
+        val detector = CpuPolicyDetector(
+            fileSystem = FakeSysfsFileSystem(directories = listOf(base), files = emptyMap()),
+            privilegedReader = FakePrivilegedSysfsReader(
+                mapOf(
+                    "$base/scaling_available_frequencies" to "300000 1000000 1500000 3000000",
+                    "$base/cpuinfo_min_freq" to "300000",
+                    "$base/scaling_min_freq" to "1500000", // a floor PULSE set is still active
+                    "$base/scaling_max_freq" to "3000000",
+                ),
+            ),
+        )
+
+        val statements = CpuFloorController.resetStatements(detector.detectPolicies())
+
+        assertTrue("statements were $statements", statements.contains("echo 300000 > $base/scaling_min_freq"))
     }
 
     @Test
@@ -165,7 +185,7 @@ class CpuPolicyDetectorTest {
 
         val result = detector.detectPolicies().single()
 
-        assertEquals(1_958_400, result.minFreq)
+        assertEquals(1_017_600, result.minFreq)
         assertEquals(
             listOf(1017600, 1209600, 1401600, 1689600, 1958400, 2246400, 2438400),
             result.supportedFrequencies,
